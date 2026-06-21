@@ -31,6 +31,7 @@ The core output of the project is not only a trained classifier. The project sho
 - Human-in-the-loop label verification and targeted data collection.
 - Educational post-training experiments after the supervised baseline works.
 - A local inference demo after the training pipeline works.
+- Documentation of the full post-v0 ASL-to-English architecture we are building toward.
 
 ### Out of Scope for v0
 
@@ -41,6 +42,7 @@ The core output of the project is not only a trained classifier. The project sho
 - Commercial productization.
 - Full fine-tuning of the video encoder as the default approach.
 - RLHF-style training as the primary path before a supervised baseline exists.
+- Training the full continuous ASL-to-English LLM decoder before the isolated-sign system works.
 
 ### Stretch Scope
 
@@ -50,6 +52,7 @@ The core output of the project is not only a trained classifier. The project sho
 - LoRA or partial unfreezing on top V-JEPA 2 blocks.
 - Pairwise preference or reward-based post-training experiments.
 - Short phrase recognition with sequence modeling.
+- Full continuous ASL-to-English translation with a temporal encoder, visual-to-LLM connector, and LLM decoder.
 - Sliding-window live inference.
 
 ## 3. Guiding Principles
@@ -63,6 +66,7 @@ The core output of the project is not only a trained classifier. The project sho
 7. SFT/RL-style post-training is an educational later track, not the first modeling shortcut.
 8. The project must be honest about ASL: isolated gloss recognition is not fluent ASL translation.
 9. Dataset licensing matters. Restricted datasets must stay separate from commercial product work.
+10. The isolated-sign recognizer should be built as a reusable visual-encoder subcomponent for the later continuous-translation architecture.
 
 ## 4. Technical Architecture
 
@@ -80,6 +84,157 @@ raw isolated-sign video clips
 -> confusion-driven annotation queue
 -> improved dataset and retrained probe
 ```
+
+### North-Star Continuous Translation Pipeline
+
+The full architecture we are building toward is continuous ASL-to-English translation:
+
+```text
+continuous signing video
+-> person detection / crop
+-> optional body, hand, and face streams
+-> frozen V-JEPA 2 over sliding 64-frame windows
+-> time sequence of visual embeddings
+-> temporal encoder over the window sequence
+-> CTC auxiliary alignment head during training
+-> visual-to-LLM connector
+-> sign-token embeddings in the LLM token space
+-> LLM decoder
+-> English sentence
+```
+
+This is not the v0 deliverable. The v0 recognizer is the foundation for Stage 1 of this larger system. The later translation stages are where the harder open research problems live: alignment, long-range context, ASL spatial grammar, continuous-video data scarcity, and natural-language decoding.
+
+### Full Architecture Stages
+
+```text
+Stage 0: Preprocessing
+  continuous video
+  -> person detection and region-of-interest crop
+  -> optional body / hands / face crops
+
+Stage 1: Visual Encoder
+  cropped video windows
+  -> frozen V-JEPA 2
+  -> one visual embedding per 64-frame window
+  -> sequence [v_1, v_2, ..., v_T]
+
+Stage 2: Temporal Encoder and Alignment
+  visual embedding sequence
+  -> trainable Transformer temporal encoder
+  -> contextualized sign-feature sequence
+  -> CTC auxiliary gloss-alignment head during training
+
+Stage 3: Visual-to-LLM Connector
+  contextualized visual features
+  -> projection adapter or resampler
+  -> sign-token embeddings in the LLM token space
+
+Stage 4: LLM Decoder
+  translation prompt + sign tokens
+  -> frozen or LoRA-adapted LLM
+  -> autoregressive English sentence
+```
+
+### Stage 0 - Preprocessing
+
+Purpose: make the signer large and clear enough for the visual encoder.
+
+What happens:
+
+- Detect the person or signing region.
+- Crop to the signer region of interest.
+- Start with a single full-signer crop.
+- Add separate body, hand, and face streams only if confusion analysis shows the single-stream model is missing fine handshape or non-manual markers.
+
+Candidate tools:
+
+- YOLO-style person detection for top-down crop.
+- MediaPipe or similar tools later if we need hand/face crops.
+
+### Stage 1 - Visual Encoder
+
+Purpose: reuse the v0 V-JEPA 2 visual encoder as the front end for continuous video.
+
+What happens:
+
+- Tile long videos into overlapping 64-frame windows.
+- Run each window through the frozen V-JEPA 2 encoder.
+- Convert each window into a compact visual embedding.
+- Produce a time sequence of embeddings instead of one isolated-sign prediction.
+
+Key difference from v0:
+
+- v0 outputs one gloss prediction for one isolated clip.
+- Continuous translation outputs a sequence of visual embeddings for a variable-length video.
+
+### Stage 2 - Temporal Encoder and Alignment
+
+Purpose: model context across signs and learn soft alignment without frame-level labels.
+
+What happens:
+
+- A small trainable Transformer reads the sequence of window embeddings.
+- Each timestep can attend to neighboring signs and earlier spatial references.
+- A CTC auxiliary head is attached during training.
+- CTC helps align visual timesteps with gloss-like intermediate targets when exact frame boundaries are unknown.
+
+Why it matters:
+
+- Continuous signing is not a bag of isolated signs.
+- Meaning depends on sequence, context, spatial reference, and timing.
+- This component does not exist in the simple isolated-sign classifier.
+
+### Stage 3 - Visual-to-LLM Connector
+
+Purpose: map visual features into a form the language model can read.
+
+Two likely connector designs:
+
+- Projection adapter: an MLP maps each visual feature into the LLM token-embedding dimension. This is the simplest first connector, similar in spirit to LLaVA-style adapters.
+- Resampler or Q-Former: learned query tokens cross-attend over the visual sequence and produce a fixed number of compact sign tokens. This is more scalable when videos produce long visual sequences.
+
+This connector is the key interface between the video system and the language system. It is where visual sign representations become tokens the LLM can condition on.
+
+### Stage 4 - LLM Decoder
+
+Purpose: generate fluent English from the visual sign-token sequence.
+
+What happens:
+
+- The LLM receives an instruction such as "Translate this ASL into fluent English:" plus sign-token embeddings from the connector.
+- The LLM autoregressively decodes an English sentence.
+- The first version should keep the LLM frozen or use LoRA.
+- Full LLM fine-tuning is not the default path.
+
+Candidate model families:
+
+- Qwen-class open models.
+- Llama-class open models.
+- Mistral-class open models.
+
+### Training Strategy for the Full Architecture
+
+Train in stages:
+
+1. Keep V-JEPA 2 frozen.
+2. Train the temporal encoder and connector on continuous `(video, English sentence)` pairs.
+3. Use translation cross-entropy on the LLM output.
+4. Use CTC auxiliary loss if gloss sequences or weak gloss alignments are available.
+5. Optionally add LoRA to upper LLM layers if the frozen decoder plateaus.
+6. Later, use human corrections for continued supervised fine-tuning.
+7. Later still, use preference pairs for DPO-style or reward-weighted refinement.
+
+The supervised fine-tuning target in this full architecture is mainly the temporal encoder, connector, and optionally LoRA adapters. It is not full V-JEPA 2 fine-tuning from the start.
+
+### Open Problems in the Full Architecture
+
+- Continuous ASL-to-English paired data is scarce.
+- How2Sign is relevant but small for modern LLM-scale training.
+- ASL spatial grammar and coreference are still hard for current systems.
+- Real-time translation conflicts with the need for future context.
+- Automatic metrics such as BLEU can miss important translation quality issues.
+- Signer evaluation remains necessary for any serious quality claim.
 
 ### Model Architecture
 
@@ -138,6 +293,8 @@ The project will climb this ladder in order:
 - Hugging Face `datasets`
 - NumPy
 - scikit-learn
+- optional PEFT/LoRA tooling for later adapter experiments
+- optional TRL or custom preference-loss code for later DPO-style experiments
 - local JSONL/CSV metrics by default
 - optional Weights & Biases experiment tracking
 
@@ -146,6 +303,7 @@ The project will climb this ladder in order:
 - Initial dataset: ASL Citizen subset, starting with a local-feasible fixed vocabulary.
 - Secondary benchmark: WLASL100, if we want comparability with older standard benchmark work.
 - Alternate datasets: PopSign ASL, MS-ASL.
+- Later continuous-translation dataset candidate: How2Sign.
 - Annotation/review: Label Studio when we need a real review interface; simple CSV review exports before that.
 - Candidate annotation tools:
   - Label Studio
@@ -176,6 +334,8 @@ The project should run on the local Mac for as long as practical:
 
 The likely first non-local requirement is full V-JEPA 2 feature extraction. If local CPU/MPS inference is too slow or unsupported for the full dataset, the pipeline should support running only the encoder-cache job on a rented Linux CUDA GPU, then copying cached embeddings back for local analysis and probe experiments.
 
+The full continuous-translation architecture will likely require cloud GPU work for temporal-encoder, connector, LoRA, and LLM-decoder experiments. That should not block the local-first v0 recognizer path.
+
 ## 6. Expected Repository Structure
 
 ```text
@@ -205,6 +365,9 @@ ASL_translation/
       video/
       encoders/
       probes/
+      temporal/
+      connectors/
+      decoders/
       training/
       evaluation/
       annotation/
@@ -713,6 +876,77 @@ Success gate:
 
 - A user can upload a short isolated-sign clip and receive top-k predictions.
 
+### Phase 15 - Continuous Translation Architecture Prototype
+
+Purpose: begin moving from isolated-sign recognition toward continuous ASL-to-English translation after the v0 recognizer is measurable.
+
+Architecture at this phase:
+
+```text
+continuous video
+-> sliding V-JEPA 2 visual windows
+-> temporal encoder
+-> visual-to-LLM connector
+-> frozen or LoRA-adapted LLM decoder
+-> English sentence
+```
+
+What happens:
+
+- Select a continuous ASL dataset such as How2Sign.
+- Reuse the V-JEPA 2 feature extraction path on overlapping windows.
+- Implement a small temporal Transformer over window embeddings.
+- Implement the first projection-adapter connector into an LLM embedding space.
+- Train with translation cross-entropy.
+- Add CTC auxiliary loss if usable gloss sequences or weak alignments are available.
+- Keep the LLM frozen first; add LoRA only after the bridge works.
+
+Deliverables:
+
+- continuous-video manifest
+- sliding-window feature cache
+- temporal encoder module
+- visual-to-LLM connector module
+- decoder training config
+- small supervised translation experiment
+- evaluation report with strong caveats
+
+Success gate:
+
+- The prototype can overfit a tiny continuous-video training subset and produce non-empty English outputs, then report honest validation metrics without claiming production-quality ASL translation.
+
+### Phase 16 - Translation Post-Training
+
+Purpose: implement the SFT and preference-learning path for full sentence outputs.
+
+Architecture at this phase:
+
+```text
+generated translation
+-> human correction or preference pair
+-> continued SFT or DPO-style refinement
+-> updated connector / LoRA adapters
+```
+
+What happens:
+
+- Define the correction schema for full sentence translations.
+- Fine-tune on corrected `(video, better English sentence)` pairs.
+- Build preference pairs such as `(preferred translation, rejected translation)`.
+- Test DPO-style or reward-weighted objectives against plain supervised correction.
+
+Deliverables:
+
+- translation correction schema
+- preference dataset schema
+- SFT run
+- preference-refinement run
+- comparison against the supervised-only baseline
+
+Success gate:
+
+- Preference or reward-based refinement must be compared against ordinary supervised fine-tuning and should be framed as an educational experiment unless it clearly improves signer-reviewed quality.
+
 ## 8. Metrics
 
 Primary metrics:
@@ -728,6 +962,7 @@ Secondary metrics:
 - calibration or confidence quality
 - accuracy gain per annotation round
 - post-training gain over supervised fine-tuning baseline
+- continuous-translation metrics after v0, with strong caveats
 
 Metrics that are not acceptable as primary claims:
 
@@ -735,6 +970,7 @@ Metrics that are not acceptable as primary claims:
 - training accuracy
 - cherry-picked demo performance
 - performance on a tiny manual sample without signer split validation
+- full ASL translation quality claims based only on automatic text metrics
 
 ### v0 Success Thresholds
 
@@ -791,7 +1027,19 @@ Mitigation:
 
 - Keep v0 fixed to isolated sign classification.
 - Document non-goals clearly.
-- Treat phrase/sequence work as stretch scope only.
+- Treat phrase/sequence work as post-v0 stretch scope only.
+- Document the full architecture without letting it redefine the first implementation milestone.
+
+### Risk: Connector and Decoder Overfitting
+
+The visual-to-LLM connector and LLM decoder can learn dataset shortcuts or fluent guesses that are not faithful to the signing.
+
+Mitigation:
+
+- Train the recognizer and temporal encoder with signer-independent splits.
+- Use CTC or gloss-alignment supervision when available.
+- Compare generated output against signer-reviewed corrections, not only automatic metrics.
+- Keep uncertainty and limitations visible in demos.
 
 ### Risk: Ethical Misframing
 
@@ -836,6 +1084,8 @@ v0 is complete when:
 - limitations and non-goals are clearly documented;
 - a local inference path exists for a new isolated-sign clip.
 
+The full continuous-translation architecture is documented in Phase 0 but is not required for v0 completion.
+
 ## 12. Current Decisions
 
 Confirmed:
@@ -856,12 +1106,14 @@ Confirmed:
 - The v0 performance target is 60% top-1 and 85% top-5 on held-out signers, subject to revision after subset inspection.
 - The first demo should be a CLI inference path, followed by a Streamlit upload demo.
 - The timeline is phase-gated rather than date-gated.
+- The north-star architecture includes Stage 0 preprocessing, Stage 1 frozen V-JEPA 2 visual encoding, Stage 2 temporal encoding with optional CTC alignment, Stage 3 visual-to-LLM connector, and Stage 4 LLM decoding.
 
 Deferred:
 
 - first GPU fallback provider if local encoder runs are too slow
 - W&B activation timing
 - final public writeup format
+- first continuous ASL dataset and LLM family for the post-v0 translation prototype
 
 ## 13. References
 
@@ -872,3 +1124,4 @@ Deferred:
 - PopSign ASL dataset: https://signdata.cc.gatech.edu/view/datasets/popsign_v1_0/index.html
 - Label Studio: https://labelstud.io/
 - W&B experiment tracking: https://docs.wandb.ai/models/track
+- How2Sign continuous ASL corpus: https://how2sign.github.io/
