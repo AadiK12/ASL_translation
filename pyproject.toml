@@ -1,0 +1,40 @@
+[project]
+name = "asl-translation"
+version = "0.1.0"
+description = "Local-first isolated ASL sign recognition with a frozen V-JEPA 2 video encoder."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Edvise Technologies" }]
+
+# Phase 1 only needs the video-encoder smoke-test path. Dataset, probe, and
+# training dependencies are intentionally deferred to later phases.
+dependencies = [
+    "torch>=2.4",
+    "torchvision>=0.19",
+    "transformers>=4.44",
+    "accelerate>=0.33",
+    "torchcodec>=0.1",
+    "pillow>=10.0",
+    "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP"]

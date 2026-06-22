@@ -1,0 +1,40 @@
+{
+  "cuda_available": false,
+  "device": "mps",
+  "dtype": "float32",
+  "dtype_attempts": [
+    {
+      "dtype": "float32",
+      "ok": true
+    }
+  ],
+  "elapsed_seconds_decode": 2.0335,
+  "elapsed_seconds_inference": 17.3166,
+  "elapsed_seconds_model_load": 27.1402,
+  "elapsed_seconds_total": 46.4935,
+  "error": null,
+  "expected_shape": [
+    1,
+    8192,
+    1024
+  ],
+  "failure_stage": null,
+  "feature_dtype": "float32",
+  "frames_requested": 64,
+  "frames_total_in_clip": 300,
+  "model": "facebook/vjepa2-vitl-fpc64-256",
+  "mps_available": true,
+  "output_shape": [
+    1,
+    8192,
+    1024
+  ],
+  "phase": "phase_1_environment_proof",
+  "shape_matches_expectation": true,
+  "success": true,
+  "timestamp": "2026-06-21T23-35-01Z",
+  "torch_version": "2.12.1",
+  "torchcodec_available": true,
+  "transformers_version": "5.12.1",
+  "video": "https://huggingface.co/datasets/nateraw/kinetics-mini/resolve/main/val/archery/-Qz25rXdMjE_000014_000024.mp4"
+}

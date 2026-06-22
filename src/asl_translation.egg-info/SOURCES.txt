@@ -1,0 +1,16 @@
+README.md
+pyproject.toml
+src/asl_translation/__init__.py
+src/asl_translation.egg-info/PKG-INFO
+src/asl_translation.egg-info/SOURCES.txt
+src/asl_translation.egg-info/dependency_links.txt
+src/asl_translation.egg-info/requires.txt
+src/asl_translation.egg-info/top_level.txt
+src/asl_translation/encoders/__init__.py
+src/asl_translation/encoders/vjepa2.py
+src/asl_translation/utils/__init__.py
+src/asl_translation/utils/env.py
+src/asl_translation/video/__init__.py
+src/asl_translation/video/decode.py
+src/asl_translation/video/sampling.py
+tests/test_sampling.py
